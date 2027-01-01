@@ -1,1 +1,192 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Paramotor AI Command Center</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090f19;color:#e8edf5;font-family:Arial,sans-serif}
+header{padding:22px;background:#101c2d;border-bottom:1px solid #263b55}
+h1{font-size:23px;margin:0;color:#48baff}
+.sub{color:#91a6bd;font-size:12px;margin-top:7px}
+main{padding:16px;max-width:900px;margin:auto}
+.card{background:#111c2b;border:1px solid #263b55;border-radius:12px;padding:17px;margin-bottom:15px}
+h2{font-size:17px;margin:0 0 15px;color:#48baff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stat{background:#19283a;padding:14px;border-radius:9px}
+.stat strong{font-size:23px;display:block;margin-top:8px}
+small{color:#91a6bd}
+input,textarea,button{font:inherit}
+input,textarea{width:100%;padding:12px;margin:7px 0 12px;background:#091421;color:white;border:1px solid #344c66;border-radius:7px}
+button{background:#087fc1;color:white;border:0;padding:12px 16px;border-radius:7px;margin:4px 3px 4px 0;font-weight:bold}
+button.secondary{background:#293b50}
+button.danger{background:#a33b40}
+button:active{opacity:.7}
+.full{width:100%}
+#gps{font-size:14px;line-height:1.7}
+.entry{padding:12px;border-bottom:1px solid #344c66;font-size:13px}
+footer{text-align:center;color:#71869e;padding:20px;font-size:12px}
+@media(max-width:430px){.grid{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header>
+<h1>PARAMOTOR AI COMMAND CENTER</h1>
+<div class="sub">PERSONAL FLIGHT OPERATIONS SYSTEM</div>
+</header>
+<main>
+
+<div class="card">
+<h2>FLIGHT STATUS</h2>
+<div class="grid">
+<div class="stat"><small>FLIGHT STATUS</small><strong id="status">GROUND</strong></div>
+<div class="stat"><small>FLIGHT TIME</small><strong id="timer">00:00:00</strong></div>
+<div class="stat"><small>FLIGHTS LOGGED</small><strong id="count">0</strong></div>
+<div class="stat"><small>TOTAL HOURS</small><strong id="hours">0.0</strong></div>
+</div>
+<button class="full" onclick="startFlight()">START FLIGHT</button>
+<button class="full danger" onclick="endFlight()">END FLIGHT & SAVE</button>
+</div>
+
+<div class="card">
+<h2>GPS POSITION</h2>
+<div id="gps">GPS not activated.</div>
+<button onclick="getGPS()">GET CURRENT POSITION</button>
+</div>
+
+<div class="card">
+<h2>ENGINE MONITORING</h2>
+<div class="grid">
+<div><small>RPM</small><input id="rpm" type="number" placeholder="Engine RPM"></div>
+<div><small>EGT °F</small><input id="egt" type="number" placeholder="Exhaust temp"></div>
+<div><small>CHT °F</small><input id="cht" type="number" placeholder="Cylinder temp"></div>
+<div><small>FUEL LEVEL %</small><input id="fuellevel" type="number" placeholder="Fuel level"></div>
+</div>
+<button onclick="saveEngine()">SAVE ENGINE READINGS</button>
+<p id="engineResult"></p>
+<small>Manual readings only. Connect sensors separately for live telemetry.</small>
+</div>
+
+<div class="card">
+<h2>FUEL CALCULATOR</h2>
+<label>Fuel used (gallons)</label>
+<input id="fuelused" type="number" step=".1" placeholder="Gallons">
+<label>Flight time (minutes)</label>
+<input id="fuelminutes" type="number" placeholder="Minutes">
+<button onclick="calculateFuel()">CALCULATE BURN RATE</button>
+<strong id="burnresult"></strong>
+</div>
+
+<div class="card">
+<h2>WEATHER & FLIGHT CONDITIONS</h2>
+<label>Wind speed (mph)</label>
+<input id="wind" type="number" placeholder="Wind speed">
+<label>Wind direction</label>
+<input id="direction" placeholder="Direction">
+<label>Temperature (°F)</label>
+<input id="temperature" type="number" placeholder="Temperature">
+<label>Clouds / other conditions</label>
+<input id="conditions" placeholder="Enter observations">
+<button onclick="saveWeather()">SAVE CONDITIONS</button>
+<p id="weatherResult"></p>
+<small>Manual weather entries. Check an authoritative aviation weather source before flying.</small>
+</div>
+
+<div class="card">
+<h2>AI FLIGHT ASSISTANT</h2>
+<textarea id="question" rows="4" placeholder="Ask about paramotor engines, maintenance, fuel calculations, flight planning or equipment..."></textarea>
+<button class="full" onclick="askAI()">ASK FLIGHT ASSISTANT</button>
+<p id="answer">Assistant interface ready. Live AI connection requires a separately configured AI service.</p>
+</div>
+
+<div class="card">
+<h2>FLIGHT HISTORY</h2>
+<div id="history">No flights recorded yet.</div>
+<button class="secondary" onclick="exportFlights()">EXPORT FLIGHT LOG CSV</button>
+<button class="secondary" onclick="clearFlights()">CLEAR HISTORY</button>
+</div>
+
+</main>
+<footer>PARAMOTOR AI COMMAND CENTER | PERSONAL FLIGHT LOG</footer>
+
+<script>
+let flights=JSON.parse(localStorage.getItem("paramotorFlights")||"[]");
+let started=null;
+let elapsed=0;
+let ticker=null;
+let position=null;
+
+function update(){
+ document.getElementById("count").textContent=flights.length;
+ let total=flights.reduce((a,b)=>a+b.seconds,0);
+ document.getElementById("hours").textContent=(total/3600).toFixed(1);
+ document.getElementById("history").innerHTML=flights.length?
+ flights.slice().reverse().map(f=>`<div class="entry"><b>${f.date}</b><br>${f.duration} | ${f.seconds/3600<10?(f.seconds/3600).toFixed(2):(f.seconds/3600).toFixed(1)} hours<br>GPS: ${f.gps||"Not recorded"}</div>`).join(""):"No flights recorded yet.";
+}
+function startFlight(){
+ if(started)return;
+ started=Date.now();
+ document.getElementById("status").textContent="ACTIVE";
+ ticker=setInterval(()=>{
+ let s=Math.floor((Date.now()-started)/1000);
+ document.getElementById("timer").textContent=format(s);
+ },1000);
+}
+function endFlight(){
+ if(!started)return;
+ let seconds=Math.floor((Date.now()-started)/1000);
+ flights.push({date:new Date().toLocaleString(),seconds,duration:format(seconds),gps:position||""});
+ localStorage.setItem("paramotorFlights",JSON.stringify(flights));
+ started=null;clearInterval(ticker);
+ document.getElementById("status").textContent="GROUND";
+ document.getElementById("timer").textContent="00:00:00";
+ update();
+}
+function format(s){
+ return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(n=>String(n).padStart(2,"0")).join(":");
+}
+function getGPS(){
+ if(!navigator.geolocation){alert("GPS unavailable");return}
+ document.getElementById("gps").textContent="Getting position...";
+ navigator.geolocation.getCurrentPosition(p=>{
+ position=p.coords.latitude.toFixed(6)+", "+p.coords.longitude.toFixed(6);
+ document.getElementById("gps").innerHTML="Latitude: "+p.coords.latitude.toFixed(6)+"<br>Longitude: "+p.coords.longitude.toFixed(6)+"<br>Accuracy: "+Math.round(p.coords.accuracy)+" feet (approximately)";
+ },e=>document.getElementById("gps").textContent="GPS error: "+e.message,{enableHighAccuracy:true});
+}
+function calculateFuel(){
+ let g=Number(document.getElementById("fuelused").value);
+ let m=Number(document.getElementById("fuelminutes").value);
+ document.getElementById("burnresult").textContent=g>0&&m>0?(g/(m/60)).toFixed(2)+" gallons per hour":"Enter valid numbers.";
+}
+function saveEngine(){
+ let r=document.getElementById("rpm").value;
+ let e=document.getElementById("egt").value;
+ let c=document.getElementById("cht").value;
+ document.getElementById("engineResult").textContent="Recorded: "+r+" RPM | EGT "+e+"°F | CHT "+c+"°F";
+}
+function saveWeather(){
+ document.getElementById("weatherResult").textContent="Conditions saved: "+document.getElementById("wind").value+" mph wind, "+document.getElementById("direction").value+", "+document.getElementById("temperature").value+"°F.";
+}
+function askAI(){
+ document.getElementById("answer").textContent="Your question is ready for an AI connection. Live AI responses are not enabled in this offline version. Do not use this assistant as a substitute for weather briefings, aircraft inspections or flight judgment.";
+}
+function exportFlights(){
+ let rows=[["Date","Seconds","Duration","GPS"],...flights.map(f=>[f.date,f.seconds,f.duration,f.gps])];
+ let csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\n");
+ let a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+ a.download="paramotor-flight-log.csv";a.click();
+ URL.revokeObjectURL(a.href);
+}
+function clearFlights(){
+ if(confirm("Delete all saved flight history?")){
+ flights=[];localStorage.removeItem("paramotorFlights");update();
+ }
+}
+update();
+</script>
+</body>
+</html>
+
